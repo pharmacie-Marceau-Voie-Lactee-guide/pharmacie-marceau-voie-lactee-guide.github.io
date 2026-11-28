@@ -372,6 +372,7 @@
     { href: "#/fiches", label: "Fiches", key: "fiches" },
     { href: "#/medicaments", label: "Médicaments", key: "medicaments" },
     { href: "#/animations", label: "Animations", key: "animations" },
+    { href: "#/entrainer", label: "S'entraîner", key: "entrainer" },
     { href: "#/quiz", label: "Quiz", key: "quiz" },
     { href: "#/glossaire", label: "Glossaire", key: "glossaire" },
     { href: "#/sources", label: "Sources", key: "sources" }
@@ -470,6 +471,7 @@
           card("#/fiches", "Fiches par situation", "Questions à poser, orientations, quand passer la main.", "green", "fiches"),
           card("#/medicaments", "Types de médicaments", "Classes, rôles, exemples, vigilance.", "blue", "pill"),
           card("#/animations", "Animations", "Comment agit une classe de médicaments, étape par étape.", "purple", "play"),
+          card("#/entrainer", "S'entraîner", "Patient virtuel, rayon cliquable, ordonnances à erreurs.", "green", "chat"),
           card("#/quiz", "Quiz J0 et J30", "Vérifiez vos acquis. Les scores restent sur cet appareil.", "orange", "quiz"),
           card("#/sources", "Sources", "Notices et documents de référence.", "gray", "book")
         ].concat((G.pages || []).filter(function (p) { return p.menu; }).map(function (p, i) {
@@ -1734,6 +1736,230 @@
     ]);
   }
 
+  /* ---------- S'entraîner : simulateur, rayons, ordonnances ---------- */
+
+  function viewEntrainer() {
+    var sims = G.simulations || [], ords = G.ordonnances || [], rays = G.rayons || [];
+    function grid(items, href, icon, sub) {
+      return el("ul", { class: "cards" }, items.map(function (x) { return card(href + encodeURIComponent(x.id), x.titre, sub(x), "green", icon); }));
+    }
+    return {
+      title: "S'entraîner", section: "entrainer",
+      node: el("div", null, [
+        el("h1", null, "S'entraîner"),
+        el("p", null, "Des exercices pour se mettre en situation : un patient au comptoir, le rayon de l'officine, des ordonnances à vérifier. Rien n'est enregistré ni envoyé."),
+        el("h2", null, "Le patient au comptoir"),
+        el("p", { class: "meta" }, "Posez vos questions, puis choisissez quoi proposer. Bilan à la fin."),
+        grid(sims, "#/simulation/", "chat", function (s) { return s.patient + " : « " + s.dit.slice(0, 60) + (s.dit.length > 60 ? "… »" : " »"); }),
+        el("h2", null, "Le rayon virtuel"),
+        el("p", { class: "meta" }, "Touchez une boîte sur la photo du rayon pour savoir à quoi elle sert."),
+        grid(rays, "#/rayon/", "box", function (r) { return r.zones.length + " produits à découvrir"; }),
+        el("h2", null, "L'ordonnance à erreurs"),
+        el("p", { class: "meta" }, "Cliquez sur tout ce qui pose problème, puis vérifiez."),
+        grid(ords, "#/ordonnance/", "rx", function (o) { return o.contexte; })
+      ])
+    };
+  }
+
+  // 1. Simulateur de patient
+  function viewSimulation(id) {
+    var sim = findById(G.simulations, id);
+    if (!sim) return viewNotFound();
+    var asked = [];
+    var chat = el("div", { class: "sim-chat", "aria-live": "polite" });
+    var qbox = el("div", { class: "sim-questions" });
+    var stage = el("div", { class: "sim-stage" });
+
+    function bubble(who, text) {
+      var b = el("div", { class: "sim-bubble " + who }, [el("span", { class: "sim-who" }, who === "patient" ? sim.patient : "Vous"), el("p", null, text)]);
+      chat.appendChild(b);
+      b.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }
+
+    function renderQuestions() {
+      qbox.textContent = "";
+      add(qbox, [
+        el("h2", null, "Quelles questions posez-vous ?"),
+        el("p", { class: "meta" }, "Choisissez autant de questions que nécessaire. " + asked.length + " posée" + (asked.length > 1 ? "s" : "") + "."),
+        el("div", { class: "sim-qlist" }, sim.questions.map(function (q, i) {
+          var done = asked.indexOf(i) !== -1;
+          return el("button", { type: "button", class: "sim-q" + (done ? " is-asked" : ""), disabled: done, onclick: function () {
+            asked.push(i); bubble("vous", q.q); setTimeout(function () { bubble("patient", q.r); }, 250); renderQuestions();
+          } }, q.q);
+        })),
+        el("button", { type: "button", class: "btn btn-primary sim-decide", onclick: renderChoices }, "J'ai assez d'informations : je propose…")
+      ]);
+    }
+
+    function renderChoices() {
+      qbox.textContent = "";
+      add(qbox, [
+        el("h2", null, "Que faites-vous ?"),
+        el("div", { class: "sim-choices" }, shuffle(sim.choix.slice()).map(function (c) {
+          return el("button", { type: "button", class: "sim-choice", onclick: function () { result(c); } }, c.texte);
+        })),
+        el("button", { type: "button", class: "btn btn-ghost btn-small", onclick: renderQuestions }, "← Poser d'autres questions")
+      ]);
+    }
+
+    function result(c) {
+      var ess = sim.questions.map(function (q, i) { return [q, i]; }).filter(function (x) { return x[0].type === "essentielle"; });
+      var missed = ess.filter(function (x) { return asked.indexOf(x[1]) === -1; });
+      var useless = asked.filter(function (i) { return sim.questions[i].type === "inutile"; }).length;
+      var got = ess.length - missed.length;
+      var lvl = { bon: ["Bonne décision", "lvl-conseil", "quiz"], moyen: ["Décision acceptable", "lvl-pharmacien", "alert"], mauvais: ["Mauvaise décision", "lvl-urgence", "alert"] }[c.niveau];
+      var stars = (c.niveau === "bon" ? 2 : c.niveau === "moyen" ? 1 : 0) + (missed.length === 0 ? 1 : 0);
+      qbox.textContent = "";
+      add(qbox, [
+        el("div", { class: "tree-result " + lvl[1] }, [el("span", { class: "tr-icon" }, uiIcon(lvl[2])), el("div", null, [
+          el("h2", null, lvl[0]), el("p", null, [el("strong", null, "Votre choix : "), c.texte]), el("p", null, c.retour)])]),
+        el("div", { class: "sim-score" }, [
+          el("p", { class: "sim-stars", "aria-label": stars + " étoiles sur 3" }, "★★★".slice(0, stars) + "☆☆☆".slice(0, 3 - stars)),
+          el("p", null, [el("strong", null, "Questions essentielles : "), got + " / " + ess.length]),
+          useless ? el("p", { class: "meta" }, useless + " question" + (useless > 1 ? "s" : "") + " sans intérêt pour le conseil.") : null,
+          missed.length ? el("div", null, [el("p", null, el("strong", null, "Questions oubliées :")), list(missed.map(function (x) { return x[0].q + " → « " + x[0].r + " »"; }), false, "compact")]) : el("p", null, "Vous avez posé toutes les questions essentielles. Bravo !")
+        ]),
+        el("div", { class: "controls" }, [
+          el("button", { type: "button", class: "btn btn-primary", onclick: function () { route(); } }, "Recommencer"),
+          el("a", { class: "btn btn-ghost", href: "#/fiche/" + encodeURIComponent(sim.fiche) }, "Revoir la fiche"),
+          el("a", { class: "btn btn-ghost", href: "#/entrainer" }, "Autres exercices")
+        ])
+      ]);
+      qbox.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+
+    bubble("patient", sim.dit);
+    renderQuestions();
+    add(stage, [chat, qbox]);
+    return {
+      title: sim.titre, section: "entrainer",
+      node: el("div", null, [
+        el("p", { class: "breadcrumb" }, el("a", { href: "#/entrainer" }, "← S'entraîner")),
+        el("h1", null, sim.titre),
+        el("p", { class: "lead" }, "Un patient arrive au comptoir. Posez les bonnes questions, puis choisissez quoi lui proposer."),
+        stage
+      ])
+    };
+  }
+
+  // 2. Rayon virtuel
+  function viewRayon(id) {
+    var r = findById(G.rayons, id);
+    if (!r) return viewNotFound();
+    var panel = el("div", { class: "ray-panel", "aria-live": "polite" }, el("p", { class: "meta" }, "Touchez une boîte sur la photo."));
+    var seen = {};
+    var count = el("span");
+    function show(z, btn) {
+      seen[z.nom] = true; btn.classList.add("is-seen");
+      wrap.querySelectorAll(".ray-zone").forEach(function (b) { b.classList.toggle("is-active", b === btn); });
+      count.textContent = Object.keys(seen).length + " / " + r.zones.length + " découverts";
+      panel.textContent = "";
+      add(panel, [
+        z.famille ? el("p", { class: "ray-fam" }, z.famille) : null,
+        el("h2", null, z.nom), el("p", null, z.info),
+        z.fiche ? el("a", { class: "btn btn-ghost btn-small", href: "#/fiche/" + encodeURIComponent(z.fiche) }, "Voir la fiche") : null
+      ]);
+      if (window.matchMedia("(max-width: 860px)").matches) panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+    var wrap = el("div", { class: "ray-wrap" }, [el("img", { src: r.image, alt: "Photo du " + r.titre.toLowerCase(), class: "ray-img" })].concat(r.zones.map(function (z) {
+      var b = z.box;
+      var btn = el("button", { type: "button", class: "ray-zone", "aria-label": z.nom,
+        style: "left:" + (100 * b[0] / r.w) + "%;top:" + (100 * b[1] / r.h) + "%;width:" + (100 * (b[2] - b[0]) / r.w) + "%;height:" + (100 * (b[3] - b[1]) / r.h) + "%" });
+      btn.addEventListener("click", function () { show(z, btn); });
+      return btn;
+    })));
+    count.textContent = "0 / " + r.zones.length + " découverts";
+    return {
+      title: r.titre, section: "entrainer",
+      node: el("div", null, [
+        el("p", { class: "breadcrumb" }, el("a", { href: "#/entrainer" }, "← S'entraîner")),
+        el("h1", null, r.titre),
+        el("p", { class: "lead" }, r.intro),
+        el("p", { class: "meta ray-count" }, [count, " · les boîtes cliquables s'entourent au survol"]),
+        el("div", { class: "ray-layout" }, [wrap, panel]),
+        el("div", { class: "controls" }, (G.rayons || []).filter(function (x) { return x.id !== r.id; }).map(function (x) {
+          return el("a", { class: "btn btn-ghost", href: "#/rayon/" + encodeURIComponent(x.id) }, x.titre + " →");
+        }))
+      ])
+    };
+  }
+
+  // 3. Ordonnance à erreurs
+  function viewOrdonnance(id) {
+    var o = findById(G.ordonnances, id);
+    if (!o) return viewNotFound();
+    var d = new Date(); d.setMonth(d.getMonth() - (o.ageMois || 0));
+    var dateTxt = d.toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" });
+    var segs = [];
+    var finished = false;
+    var status = el("p", { class: "ord-status", "aria-live": "polite" });
+    function seg(s, cls) {
+      var b = el("button", { type: "button", class: "ord-seg " + (cls || "") }, s.t);
+      var item = { s: s, b: b, picked: false };
+      segs.push(item);
+      b.addEventListener("click", function () {
+        if (finished) return;
+        item.picked = !item.picked; b.classList.toggle("is-picked", item.picked);
+        status.textContent = segs.filter(function (x) { return x.picked; }).length + " élément(s) signalé(s).";
+      });
+      return b;
+    }
+    var total = 0;
+    function count(s) { if (s && s.e) total++; return s; }
+    var dateSeg = count(o.dateErreur ? { t: "Courbevoie, le " + dateTxt, e: o.dateErreur } : { t: "Courbevoie, le " + dateTxt });
+    (o.medecin || []).concat(o.patient || [], o.papier ? [o.papier] : [], o.signature ? [o.signature] : []).forEach(count);
+    (o.lignes || []).forEach(function (l) { l.forEach(count); });
+
+    var paper = el("article", { class: "ord-paper", "aria-label": "Ordonnance fictive" }, [
+      o.papier ? el("p", { class: "ord-type" }, seg(o.papier)) : null,
+      el("header", { class: "ord-head" }, [
+        el("div", { class: "ord-doc" }, (o.medecin || []).map(function (s, i) { return el("div", { class: i === 0 ? "ord-name" : null }, seg(s)); })),
+        el("div", { class: "ord-date" }, seg(dateSeg))
+      ]),
+      el("div", { class: "ord-patient" }, (o.patient || []).map(function (s) { return el("div", null, seg(s)); })),
+      el("ol", { class: "ord-lines" }, (o.lignes || []).map(function (l) { return el("li", null, l.map(function (s) { return seg(s); })); })),
+      el("footer", { class: "ord-sign" }, o.signature ? seg(o.signature, "sig") : null),
+      el("p", { class: "ord-fictif" }, "Exemple fictif réalisé pour la formation")
+    ]);
+
+    var out = el("div", { class: "ord-result" });
+    var btn = el("button", { type: "button", class: "btn btn-primary", onclick: function () {
+      finished = true; btn.disabled = true;
+      var found = 0, wrong = 0;
+      segs.forEach(function (x) {
+        if (x.s.e && x.picked) { found++; x.b.classList.add("is-found"); }
+        else if (x.s.e) x.b.classList.add("is-missed");
+        else if (x.picked) { wrong++; x.b.classList.add("is-wrong"); }
+      });
+      out.textContent = "";
+      add(out, [
+        el("h2", null, found + " erreur" + (found > 1 ? "s" : "") + " trouvée" + (found > 1 ? "s" : "") + " sur " + total + (wrong ? " · " + wrong + " fausse" + (wrong > 1 ? "s" : "") + " alerte" + (wrong > 1 ? "s" : "") : "")),
+        el("p", { class: "meta" }, "En vert : trouvé. En rouge : oublié. En gris barré : rien à signaler."),
+        el("ol", { class: "ord-expl" }, segs.filter(function (x) { return x.s.e; }).map(function (x) {
+          return el("li", { class: x.picked ? "ok" : "ko" }, [el("strong", null, x.s.t + " : "), x.s.e]);
+        })),
+        el("p", { class: "callout callout-warning" }, "Au comptoir : devant une ordonnance qui pose problème, on ne corrige jamais soi-même. On la montre au pharmacien."),
+        el("div", { class: "controls" }, [
+          el("button", { type: "button", class: "btn btn-primary", onclick: function () { route(); } }, "Recommencer"),
+          el("a", { class: "btn btn-ghost", href: "#/fiche/ordonnance" }, "Revoir la fiche ordonnance"),
+          el("a", { class: "btn btn-ghost", href: "#/entrainer" }, "Autres exercices")
+        ])
+      ]);
+      out.scrollIntoView({ behavior: "smooth", block: "start" });
+    } }, "Vérifier mes réponses");
+
+    return {
+      title: o.titre, section: "entrainer",
+      node: el("div", null, [
+        el("p", { class: "breadcrumb" }, el("a", { href: "#/entrainer" }, "← S'entraîner")),
+        el("h1", null, o.titre),
+        el("p", { class: "lead" }, o.contexte + " Cliquez sur chaque élément qui pose problème, puis vérifiez."),
+        el("p", { class: "meta" }, "Il y a " + total + " erreur" + (total > 1 ? "s" : "") + " à trouver."),
+        paper, status, el("div", { class: "controls" }, btn), out
+      ])
+    };
+  }
+
   /* ---------- Recherche ---------- */
 
   function norm(t) {
@@ -1856,7 +2082,7 @@
   }
 
   // Regroupe le titre et l'introduction des pages en un bandeau d'en-tête.
-  var PAGE_ICONS = { fiches: "fiches", medicaments: "pill", animations: "play", quiz: "quiz", sources: "book", glossaire: "book2", recherche: "search", "page/urgences": "phone", "page/reception-commandes": "box", "page/installer": "home" };
+  var PAGE_ICONS = { entrainer: "chat", fiches: "fiches", medicaments: "pill", animations: "play", quiz: "quiz", sources: "book", glossaire: "book2", recherche: "search", "page/urgences": "phone", "page/reception-commandes": "box", "page/installer": "home" };
   function pageHead(root, key) {
     var first = root.firstElementChild;
     if (!first) return;
@@ -1913,6 +2139,10 @@
       case "page": v = viewPage(id); break;
       case "recherche": v = viewSearch(id || ""); break;
       case "arbre": v = viewArbre(id); break;
+      case "entrainer": v = viewEntrainer(); break;
+      case "simulation": v = viewSimulation(id); break;
+      case "rayon": v = viewRayon(id); break;
+      case "ordonnance": v = viewOrdonnance(id); break;
       case "glossaire": v = viewGlossaire(id && id.indexOf("lettre-") === 0 ? null : id); if (id && id.indexOf("lettre-") === 0) v.focusId = id; break;
       default: v = viewNotFound();
     }

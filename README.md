@@ -196,3 +196,9 @@ Ne jamais mettre de photo montrant un patient, une ordonnance ou un écran Winph
 ## Photos agrandies
 
 Un clic sur une photo de produit l'affiche en grand. La grande version est cherchée dans `assets/produits/grand/` (même nom de fichier) ; si elle n'existe pas, la petite photo est agrandie.
+
+## S'entraîner (exercices interactifs)
+
+- `data/simulations.js` : patients virtuels. Chaque question a un `type` (essentielle, utile, inutile) ; chaque choix final un `niveau` (bon, moyen, mauvais) et un `retour`.
+- `data/ordonnances.js` : ordonnances fictives. Chaque morceau de texte peut porter une erreur `e` (son explication). `ageMois` règle l'ancienneté de la date affichée.
+- `data/rayons.js` : zones cliquables sur les photos de rayon (`assets/rayons/`). `box` = [gauche, haut, droite, bas] en pixels sur la photo d'origine (`w` × `h`).
