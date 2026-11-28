@@ -368,6 +368,7 @@
 
   var NAV = [
     { href: "#/", label: "Accueil", key: "" },
+    { href: "#/page/reception-commandes", label: "Commandes", key: "page/reception-commandes" },
     { href: "#/fiches", label: "Fiches", key: "fiches" },
     { href: "#/medicaments", label: "Médicaments", key: "medicaments" },
     { href: "#/animations", label: "Animations", key: "animations" },
@@ -376,7 +377,7 @@
     { href: "#/sources", label: "Sources", key: "sources" }
   ];
   (G.pages || []).forEach(function (p) {
-    if (p.menu) NAV.push({ href: "#/page/" + encodeURIComponent(p.id), label: p.menuTitre || p.titre, key: "page/" + p.id });
+    if (p.menu && p.id !== "reception-commandes") NAV.push({ href: "#/page/" + encodeURIComponent(p.id), label: p.menuTitre || p.titre, key: "page/" + p.id });
   });
 
   var SECTION_OF = { fiche: "fiches", animation: "animations" };
@@ -408,7 +409,7 @@
   }
 
   function buildBottomNav() {
-    var items = [["#/", "Accueil", "home", ""], ["#/fiches", "Fiches", "fiches", "fiches"], ["#/recherche", "Chercher", "search", "recherche"], ["#/quiz", "Quiz", "quiz", "quiz"]];
+    var items = [["#/", "Accueil", "home", ""], ["#/fiches", "Fiches", "fiches", "fiches"], ["#/recherche", "Chercher", "search", "recherche"], ["#/page/reception-commandes", "Commandes", "box", "page/reception-commandes"]];
     var bar = el("nav", { class: "bottom-nav", "aria-label": "Navigation rapide" }, el("ul", null, items.map(function (it) {
       return el("li", null, el("a", { href: it[0], "data-key": it[3] }, [uiIcon(it[2]), el("span", null, it[1])]));
     }).concat([el("li", null, el("button", { type: "button", class: "bn-more", onclick: function () {
@@ -452,6 +453,7 @@
           ])
         ]),
         searchForm("").form,
+        commandesBlock(),
         favBlock(),
         seasonBlock(),
         el("div", { class: "home-note", role: "note" }, [
@@ -1352,6 +1354,82 @@
     }));
   }
 
+  // Liste à cocher du jour (procédures) : enregistrée sur l'appareil, remise à zéro chaque jour.
+  function todayKey(id) {
+    var d = new Date();
+    return "guide-integration:checklist:" + id + ":" + d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate();
+  }
+  function getChecks(id) { try { return JSON.parse(localStorage.getItem(todayKey(id)) || "[]"); } catch (e) { return []; } }
+  function setChecks(id, v) { try { localStorage.setItem(todayKey(id), JSON.stringify(v)); } catch (e) {} }
+  function checklistTotal(p) {
+    return (p.sections || []).reduce(function (n, sec) { return n + (sec.etapes ? sec.etapes.filter(function (t) { return t.indexOf(TODO) === -1; }).length : 0); }, 0);
+  }
+
+  function commandesBlock() {
+    var p = findById(G.pages, "reception-commandes");
+    if (!p) return null;
+    var total = checklistTotal(p), done = Math.min(getChecks(p.id).length, total);
+    var pct = total ? Math.round(100 * done / total) : 0;
+    var steps = (p.sections || []).filter(function (sec) { return sec.etapes && /^Étape/.test(sec.titre || ""); });
+    return el("section", { class: "daily", "aria-labelledby": "h-daily" }, [
+      el("div", { class: "daily-head" }, [
+        el("span", { class: "daily-icon" }, uiIcon("box")),
+        el("div", null, [
+          el("p", { class: "daily-kicker" }, "Tous les matins"),
+          el("h2", { id: "h-daily" }, "Réception des commandes"),
+          el("p", { class: "daily-sub" }, done === 0 ? "Pas encore commencée aujourd'hui." : done >= total ? "Terminée aujourd'hui. Bravo !" : done + " étape" + (done > 1 ? "s" : "") + " cochée" + (done > 1 ? "s" : "") + " sur " + total + " aujourd'hui.")
+        ])
+      ]),
+      el("div", { class: "daily-bar", "aria-hidden": "true" }, el("span", { style: "width:" + pct + "%" })),
+      el("ol", { class: "daily-steps" }, steps.map(function (sec) {
+        var t = (sec.titre || "").replace(/^Étape \d+ : /, ""); return el("li", null, t.charAt(0).toUpperCase() + t.slice(1));
+      })),
+      el("a", { class: "btn btn-primary daily-btn", href: "#/page/reception-commandes" }, done ? "Reprendre la checklist" : "Commencer la checklist")
+    ]);
+  }
+
+  function checklistHeader(p) {
+    var total = checklistTotal(p);
+    var bar = el("span");
+    var label = el("strong");
+    var box = el("div", { class: "cl-header", role: "status" }, [
+      el("div", { class: "cl-progress" }, [label, el("span", { class: "meta" }, " · la liste se remet à zéro chaque jour")]),
+      el("div", { class: "daily-bar" }, bar),
+      el("button", { type: "button", class: "btn btn-ghost btn-small", onclick: function () {
+        if (window.confirm("Décocher toutes les étapes d'aujourd'hui ?")) { setChecks(p.id, []); route(); }
+      } }, "Tout décocher")
+    ]);
+    function paint() {
+      var n = Math.min(getChecks(p.id).length, total);
+      label.textContent = n >= total && total ? "Réception terminée ✓" : n + " / " + total + " étapes faites";
+      bar.style.width = (total ? Math.round(100 * n / total) : 0) + "%";
+      box.classList.toggle("is-done", n >= total && total > 0);
+    }
+    box._paint = paint; paint();
+    CL_HEADER = box;
+    return box;
+  }
+  var CL_HEADER = null;
+
+  function checkSteps(p, sec, si) {
+    var checks = getChecks(p.id);
+    return el("ol", { class: "cl-list" }, sec.etapes.map(function (t, i) {
+      var key = "s" + si + "-" + i;
+      if (t.indexOf(TODO) !== -1) return el("li", { class: "cl-todo" }, t);
+      var cb = el("input", { type: "checkbox", id: "cl-" + key });
+      cb.checked = checks.indexOf(key) !== -1;
+      var li = el("li", { class: "cl-item" + (cb.checked ? " is-checked" : "") }, [cb, el("label", { for: "cl-" + key }, t)]);
+      cb.addEventListener("change", function () {
+        var v = getChecks(p.id).filter(function (k) { return k !== key; });
+        if (cb.checked) v.push(key);
+        setChecks(p.id, v);
+        li.classList.toggle("is-checked", cb.checked);
+        if (CL_HEADER) CL_HEADER._paint();
+      });
+      return li;
+    }));
+  }
+
   function viewPage(id) {
     var p = findById(G.pages, id);
     if (!p) return viewNotFound();
@@ -1362,11 +1440,13 @@
         el("h1", null, p.titre || TODO),
         p.validation ? statusPill(p.validation, "procédure") : null,
         p.introduction ? el("p", { class: "lead" }, p.introduction) : null,
-        (p.sections || []).map(function (sec) {
-          return el("section", { class: sec.relecture ? "review-only" : null }, [
-            sec.titre ? el("h2", null, sec.titre) : null,
+        p.checklist ? checklistHeader(p) : null,
+        (p.sections || []).map(function (sec, si) {
+          var m = p.checklist && (sec.titre || "").match(/^Étape (\d+) : (.*)$/);
+          return el("section", { class: (sec.relecture ? "review-only " : "") + (m ? "cl-section" : ""), id: m ? "etape-" + m[1] : null }, [
+            m ? el("h2", { class: "cl-title" }, [el("span", { class: "cl-num" }, m[1]), el("span", null, m[2].charAt(0).toUpperCase() + m[2].slice(1))]) : (sec.titre ? el("h2", null, sec.titre) : null),
             (sec.paragraphes || []).map(function (t) { return el("p", null, t); }),
-            sec.etapes && sec.etapes.length ? list(sec.etapes, true, "steps-list") : null,
+            sec.etapes && sec.etapes.length ? (p.checklist ? checkSteps(p, sec, si) : list(sec.etapes, true, "steps-list")) : null,
             sec.liste && sec.liste.length ? (sec.liste.every(function (t) { return /^\d{2,4} : /.test(t); }) ? phoneTiles(sec.liste) : list(sec.liste)) : null,
             sec.attention && sec.attention.length
               ? el("div", { class: "callout callout-warning", role: "note" }, [el("p", null, el("strong", null, "Attention")), list(sec.attention)])

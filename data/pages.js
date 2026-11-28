@@ -141,7 +141,8 @@ GUIDE.pages = [
         "relecture": true
       }
     ],
-    "menuTitre": "Commandes"
+    "menuTitre": "Commandes",
+    "checklist": true
   },
   {
     "id": "installer",
