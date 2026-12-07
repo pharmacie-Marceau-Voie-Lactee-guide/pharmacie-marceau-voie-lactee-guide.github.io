@@ -1497,3 +1497,8 @@ details.fold-warn .sec-icon { background: #fff4e5; color: #b45309; }
 .ord-expl { padding-left: 20px; display: grid; gap: 8px; }
 .ord-expl li.ok::marker { color: #1e7a3c; } .ord-expl li.ko::marker { color: #b42318; }
 @media (max-width: 600px) { .ord-paper { padding: 18px 16px 26px; } }
+
+/* Application installée : pas de lien d'installation ; bouton plein écran sur ordinateur */
+.is-app .install-link, .is-app a[href="#/page/installer"] { display: none !important; }
+.fs-btn { display: none; }
+@media (min-width: 861px) { .fs-btn { display: inline-flex; } }

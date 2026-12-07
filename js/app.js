@@ -122,6 +122,8 @@
     cross: "M9 3h6v6h6v6h-6v6H9v-6H3V9h6z",
     search: "M10.5 18a7.5 7.5 0 1 0 0-15 7.5 7.5 0 0 0 0 15zM16 16l5 5",
     menu: "M4 6h16M4 12h16M4 18h16",
+    expand: "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5",
+    shrink: "M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5",
     home: "M3 11l9-8 9 8M5 9.5V21h5v-6h4v6h5V9.5",
     more: "M5 12h.01M12 12h.01M19 12h.01",
     gorge: "M12 3a4.5 4.5 0 0 0-4.5 4.5V10a4.5 4.5 0 0 0 9 0V7.5A4.5 4.5 0 0 0 12 3zM9.5 14.5V21M14.5 14.5V21M10.5 9.5h3",
@@ -2217,7 +2219,7 @@
       ])]),
       el("nav", { class: "foot-links", "aria-label": "Liens du pied de page" }, [
         el("a", { href: "#/fiches" }, "Fiches"), el("a", { href: "#/glossaire" }, "Glossaire"), el("a", { href: "#/page/urgences" }, "Urgences"),
-        el("a", { href: "#/sources" }, "Sources"), el("a", { href: "#/page/installer" }, "Installer le guide")
+        el("a", { href: "#/sources" }, "Sources"), el("a", { href: "#/page/installer", class: "install-link" }, "Installer le guide")
       ]),
       el("div", { class: "foot-legal" }, keep.filter(function (n) { return !n.querySelector('a[href="#/page/installer"]'); }))
     ]));
@@ -2253,7 +2255,35 @@
     if ((e.key === "Enter" || e.key === " ") && t && t.classList && t.classList.contains("zoomable")) { e.preventDefault(); openLightbox(t); }
   });
 
+  // Application installée (fenêtre à part) : on masque « Installer le guide » et on ouvre la fenêtre en grand.
+  var IS_APP = (window.matchMedia && window.matchMedia("(display-mode: standalone), (display-mode: fullscreen), (display-mode: minimal-ui), (display-mode: window-controls-overlay)").matches) || window.navigator.standalone === true;
+  if (IS_APP) {
+    document.documentElement.classList.add("is-app");
+    try { window.moveTo(0, 0); window.resizeTo(screen.availWidth, screen.availHeight); } catch (e) { /* refusé par le navigateur */ }
+  }
+
+  // Bouton plein écran (ordinateur)
+  function buildFullscreenButton() {
+    var root = document.documentElement;
+    if (!root.requestFullscreen) return;
+    var btn = el("button", { type: "button", class: "hdr-btn fs-btn", "aria-label": "Plein écran", title: "Plein écran (F11)" });
+    function paint() {
+      var on = !!document.fullscreenElement;
+      btn.textContent = ""; btn.appendChild(uiIcon(on ? "shrink" : "expand"));
+      btn.setAttribute("aria-label", on ? "Quitter le plein écran" : "Plein écran");
+      btn.title = on ? "Quitter le plein écran (Échap)" : "Plein écran";
+    }
+    btn.addEventListener("click", function () {
+      if (document.fullscreenElement) document.exitFullscreen(); else root.requestFullscreen().catch(function () {});
+    });
+    document.addEventListener("fullscreenchange", paint);
+    paint();
+    var search = document.getElementById("search-btn");
+    search.parentNode.insertBefore(btn, search);
+  }
+
   buildNav();
+  buildFullscreenButton();
   buildBottomNav();
   buildFooter();
   applyReview();
