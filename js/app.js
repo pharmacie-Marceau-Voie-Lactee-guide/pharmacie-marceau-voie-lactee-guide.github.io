@@ -2263,7 +2263,14 @@
   }
 
   // Dans l'application : plein écran au premier clic ou à la première touche (Chrome exige une action de l'utilisateur).
-  if (IS_APP && document.documentElement.requestFullscreen && !(window.matchMedia && window.matchMedia("(display-mode: fullscreen)").matches)) {
+  // Aussi dans un onglet Chrome sur ordinateur, une fois par session (pas si on l'a quitté volontairement).
+  var FS_KEY = "guide-integration:plein-ecran-quitte";
+  var fsQuit = false; try { fsQuit = sessionStorage.getItem(FS_KEY) === "1"; } catch (e) {}
+  var DESKTOP = window.matchMedia && window.matchMedia("(min-width: 861px) and (pointer: fine)").matches;
+  document.addEventListener("fullscreenchange", function () {
+    if (!document.fullscreenElement) { try { sessionStorage.setItem(FS_KEY, "1"); } catch (e) {} }
+  });
+  if ((IS_APP || DESKTOP) && !fsQuit && document.documentElement.requestFullscreen && !(window.matchMedia && window.matchMedia("(display-mode: fullscreen)").matches)) {
     var autoFs = function (e) {
       if (e.type === "keydown" && (e.key === "Escape" || e.key === "F11")) return;
       document.removeEventListener("pointerdown", autoFs, true);
