@@ -2262,6 +2262,18 @@
     try { window.moveTo(0, 0); window.resizeTo(screen.availWidth, screen.availHeight); } catch (e) { /* refusé par le navigateur */ }
   }
 
+  // Dans l'application : plein écran au premier clic ou à la première touche (Chrome exige une action de l'utilisateur).
+  if (IS_APP && document.documentElement.requestFullscreen && !(window.matchMedia && window.matchMedia("(display-mode: fullscreen)").matches)) {
+    var autoFs = function (e) {
+      if (e.type === "keydown" && (e.key === "Escape" || e.key === "F11")) return;
+      document.removeEventListener("pointerdown", autoFs, true);
+      document.removeEventListener("keydown", autoFs, true);
+      if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(function () {});
+    };
+    document.addEventListener("pointerdown", autoFs, true);
+    document.addEventListener("keydown", autoFs, true);
+  }
+
   // Bouton plein écran (ordinateur)
   function buildFullscreenButton() {
     var root = document.documentElement;
